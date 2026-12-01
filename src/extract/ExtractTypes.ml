@@ -1249,7 +1249,10 @@ let extract_comment_with_span (ctx : extraction_ctx) (fmt : F.formatter)
           ^ "]";
         ]
   in
-  let span = Errors.span_to_string span in
+  let span =
+    if !Config.source_lines_in_doc_comments then Errors.span_to_string span
+    else Errors.span_file_to_string span
+  in
   let visibility = if public then [ "Visibility: public" ] else [] in
   extract_doc_comment fmt (sl @ [ span ] @ name @ visibility)
 

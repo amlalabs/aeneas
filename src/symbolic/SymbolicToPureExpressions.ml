@@ -100,7 +100,28 @@ let eval_ctx_to_symbolic_assignments_info (ctx : bs_ctx) (ectx : C.eval_ctx) :
     (fvar * string) list =
   let info : (fvar * string) list ref = ref [] in
   let push_info fv name = info := (fv, name) :: !info in
-  let shared_loans = (fst (compute_ctx_ids ectx)).shared_loans_to_values in
+  (* Only the shared loans of the context are needed, and only when a named
+     binding holds a shared borrow: collect them lazily, without computing the
+     other id sets of [compute_ctx_ids] (this is called on every snapshot). *)
+  let shared_loans =
+    lazy
+      (let m = ref V.BorrowId.Map.empty in
+       let collect =
+         object
+           inherit [_] C.iter_eval_ctx as super
+
+           method! visit_VSharedLoan env bid sv =
+             m := V.BorrowId.Map.add bid sv !m;
+             super#visit_VSharedLoan env bid sv
+
+           method! visit_ASharedLoan env pm bid sv child =
+             m := V.BorrowId.Map.add bid sv !m;
+             super#visit_ASharedLoan env pm bid sv child
+         end
+       in
+       collect#visit_eval_ctx () ectx;
+       !m)
+  in
   let visitor =
     object (self)
       inherit [_] C.iter_eval_ctx
@@ -115,7 +136,7 @@ let eval_ctx_to_symbolic_assignments_info (ctx : bs_ctx) (ectx : C.eval_ctx) :
         match v with
         | VLiteral _ | VBottom -> ()
         | VBorrow (VSharedBorrow (bid, _)) ->
-            let v = V.BorrowId.Map.find bid shared_loans in
+            let v = V.BorrowId.Map.find bid (Lazy.force shared_loans) in
             self#visit_tvalue name v
         | VBorrow (VMutBorrow (_, v)) | VLoan (VSharedLoan (_, v)) ->
             self#visit_tvalue name v

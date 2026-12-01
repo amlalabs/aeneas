@@ -39,6 +39,22 @@ let raw_span_to_string (span : Meta.span) =
 
 let span_to_string (span : Meta.span) = "Source: " ^ raw_span_to_string span
 
+(** Like [span_to_string], without lines and columns. *)
+let span_file_to_string (span : Meta.span) =
+  let file (span_data : Meta.span_data) =
+    match span_data.file.name with
+    | Virtual s | Local s | NotReal s -> "'" ^ s ^ "'"
+  in
+  let source, generated_from =
+    match span.generated_from_span with
+    | None -> (span.data, "")
+    | Some source ->
+        ( source,
+          "; this code is generated from a macro invocation in: "
+          ^ file span.data )
+  in
+  "Source: " ^ file source ^ generated_from
+
 let format_error_message (span : Meta.span option) (msg : string) =
   let span =
     match span with

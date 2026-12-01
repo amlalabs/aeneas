@@ -475,6 +475,11 @@ let match_patterns_with_trait_decl_refs = true
 (** Always decompose loops to recursive functions *)
 let loops_to_recursive_functions = ref false
 
+(** Should the doc comments of generated declarations give the source lines?
+    Without them, adding a line to a Rust file leaves the text of the
+    declarations after it unchanged. *)
+let source_lines_in_doc_comments = ref true
+
 (** Crates translated on their own: their items are not extracted again; the
     generated files import the crate's own Lean module instead. *)
 let external_crates : string list ref = ref []

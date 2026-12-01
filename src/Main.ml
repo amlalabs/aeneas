@@ -235,6 +235,10 @@ let () =
       ( "-loops-to-rec",
         Arg.Set loops_to_recursive_functions,
         " Always extract loops to recursive functions." );
+      ( "-no-source-lines",
+        Arg.Clear source_lines_in_doc_comments,
+        " Doc comments of generated declarations name the source file but not \
+         the lines." );
       ( "-feature-gates",
         Arg.Set feature_gates,
         " For Lean: introduce an assertion at the beginning of the functions \
