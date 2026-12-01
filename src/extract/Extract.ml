@@ -2977,7 +2977,9 @@ let extract_trait_impl_register_names (ctx : extraction_ctx)
   (* Compute the name *)
   let name =
     match builtin_info with
-    | None -> ctx_compute_trait_impl_name ctx trait_impl
+    | None ->
+        external_crate_name trait_impl.item_meta
+          (ctx_compute_trait_impl_name ctx trait_impl)
     | Some info -> info.extract_name
   in
   ctx_add trait_impl.item_meta.span (TraitImplId trait_impl.def_id) name ctx

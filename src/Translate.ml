@@ -438,6 +438,18 @@ let translate_crate_to_pure (crate : crate) (marked_ids : marked_ids) :
   *)
   let pure_translations =
     let funs = FunDeclId.Map.values trans_ctx.fun_ctx.to_extract in
+    (* The crates given with [-external-crate] are translated on their own:
+       keep their signatures, do not interpret their bodies again. Charon
+       still has to see those bodies (--include), and so do the analyses
+       above: both shape what a caller sees from the body. *)
+    let funs =
+      List.map
+        (fun (d : fun_decl) ->
+          if ExtractBase.name_in_external_crate d.item_meta.name then
+            { d with body = OpaqueBody }
+          else d)
+        funs
+    in
     (* Split between opaque and transparent *)
     let opaque, transparent =
       List.partition
@@ -636,6 +648,35 @@ type gen_config = {
           file if needed. *)
 }
 
+let name_in_external_crate = ExtractBase.name_in_external_crate
+
+(** [true] if every item of the group belongs to an external crate. *)
+let group_in_external_crate (crate : crate) (dg : declaration_group) : bool =
+  let meta_name (id : item_id) : name option =
+    Option.map
+      (fun (m : item_meta) -> m.name)
+      (Charon.LlbcAstUtils.crate_get_item_meta crate id)
+  in
+  let ids : item_id list =
+    match dg with
+    | TypeGroup g -> List.map (fun id -> IdType id) (Charon.GAstUtils.g_declaration_group_to_list g)
+    | FunGroup g -> List.map (fun id -> IdFun id) (Charon.GAstUtils.g_declaration_group_to_list g)
+    | GlobalGroup g ->
+        List.map (fun id -> IdGlobal id) (Charon.GAstUtils.g_declaration_group_to_list g)
+    | TraitDeclGroup g ->
+        List.map (fun id -> IdTraitDecl id) (Charon.GAstUtils.g_declaration_group_to_list g)
+    | TraitImplGroup g ->
+        List.map (fun id -> IdTraitImpl id) (Charon.GAstUtils.g_declaration_group_to_list g)
+    | MixedGroup g -> Charon.GAstUtils.g_declaration_group_to_list g
+  in
+  ids <> []
+  && List.for_all
+       (fun id ->
+         match meta_name id with
+         | Some n -> name_in_external_crate n
+         | None -> false)
+       ids
+
 (** Returns the pair: (has opaque type decls, has opaque fun decls).
 
     [filter_builtin]: if [true], do not consider as opaque the external
@@ -645,6 +686,16 @@ let crate_has_opaque_non_builtin_decls (ctx : gen_ctx) (filter_builtin : bool) :
   let types, funs =
     LlbcAstUtils.crate_get_opaque_non_builtin_decls ctx.crate filter_builtin
       ctx.trans_ctx.type_ctx.to_extract ctx.trans_ctx.fun_ctx.to_extract
+  in
+  let types =
+    List.filter
+      (fun (d : type_decl) -> not (name_in_external_crate d.item_meta.name))
+      types
+  in
+  let funs =
+    List.filter
+      (fun (d : fun_decl) -> not (name_in_external_crate d.item_meta.name))
+      funs
   in
   [%ldebug
     "- opaque types:\n"
@@ -1270,10 +1321,11 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
 
   List.iter
     (fun g ->
-      try export_decl_group g
-      with CFailure _ ->
-        (* An exception was raised: ignore it *)
-        ())
+      if not (group_in_external_crate ctx.crate g) then
+        try export_decl_group g
+        with CFailure _ ->
+          (* An exception was raised: ignore it *)
+          ())
     (Option.get ctx.crate.declarations)
 
 type extract_file_info = {
@@ -1872,6 +1924,11 @@ let extract_translated_crate (filename : string) (dest_dir : string)
   in
   let has_opaque = has_opaque_types || has_opaque_funs in
 
+  (* The Lean modules of the crates given with [-external-crate] *)
+  let external_modules =
+    List.map StringUtils.to_camel_case !Config.external_crates
+  in
+
   (* Extract one or several files, depending on the configuration *)
   (if !Config.split_files then (
      let base_gen_config =
@@ -1979,7 +2036,7 @@ let extract_translated_crate (filename : string) (dest_dir : string)
          module_name = types_module;
          custom_msg = ": type definitions";
          custom_imports = [];
-         custom_includes = opaque_types_module;
+         custom_includes = external_modules @ opaque_types_module;
          noncomputable = false;
        }
      in
@@ -2135,7 +2192,7 @@ let extract_translated_crate (filename : string) (dest_dir : string)
          module_name = crate_name;
          custom_msg = "";
          custom_imports = [];
-         custom_includes = [];
+         custom_includes = external_modules;
          noncomputable = has_opaque && not !Config.all_computable;
        }
      in

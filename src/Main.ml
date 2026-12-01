@@ -222,6 +222,11 @@ let () =
          absent from the model of the trait declaration in the target backend \
          (e.g., Lean). Trait declarations which have no model are not \
          affected." );
+      ( "-external-crate",
+        Arg.String (fun c -> external_crates := !external_crates @ [ c ]),
+        " A dependency translated on its own: do not extract its items again; \
+         import its Lean module (the crate name in CamelCase) instead. May be \
+         repeated." );
       ( "-all-computable",
         Arg.Set all_computable,
         " For Lean: do not insert `noncomputable section` at the top of the \
@@ -755,6 +760,13 @@ let () =
       (* Apply the pre-passes *)
       let m = Aeneas.PrePasses.apply_passes m in
 
+      Aeneas.ExtractBase.fn_item_impls :=
+        LlbcAst.TraitImplId.Map.fold
+          (fun id (impl : LlbcAst.trait_impl) set ->
+            match impl.impl_trait.generics.types with
+            | TFnDef _ :: _ -> LlbcAst.TraitImplId.TreeSet.add id set
+            | _ -> set)
+          m.trait_impls LlbcAst.TraitImplId.TreeSet.empty;
       (* Test the unit functions with the concrete interpreter *)
       if !test_unit_functions then Test.test_unit_functions m;
 

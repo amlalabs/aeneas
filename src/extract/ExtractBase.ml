@@ -793,6 +793,36 @@ let escape_name ?(qualified : bool = false) (name : string) : string =
       String.concat "." (List.map escape_part parts)
   | FStar | Coq | HOL4 -> name
 
+(** The impls of [Fn], [FnMut] and [FnOnce] that Charon writes for a function
+    used as a value. Each is named under the function's crate, but that crate's
+    own translation has it only if it uses the function that way itself, so the
+    crate that uses it keeps it. Set once the crate is loaded. *)
+let fn_item_impls : T.TraitImplId.TreeSet.t ref = ref T.TraitImplId.TreeSet.empty
+
+(** [true] if the item belongs to a crate given with [-external-crate]. *)
+let name_in_external_crate (name : T.name) : bool =
+  match name with
+  | T.PeIdent (crate, _) :: rest ->
+      List.mem crate !Config.external_crates
+      && not
+           (List.exists
+              (function
+                | T.PeImpl (T.ImplElemTrait id) ->
+                    T.TraitImplId.TreeSet.mem id !fn_item_impls
+                | _ -> false)
+              rest)
+  | _ -> false
+
+(** A crate given with [-external-crate] declares its items in its own Lean
+    namespace. Some names carry no crate (an impl for a builtin type is
+    [U8.Insts...]): qualify those, so they resolve to that crate's constants. *)
+let external_crate_name (meta : T.item_meta) (name : string) : string =
+  match meta.name with
+  | T.PeIdent (crate, _) :: _
+    when name_in_external_crate meta.name
+         && not (String.starts_with ~prefix:(crate ^ ".") name) -> crate ^ "." ^ name
+  | _ -> name
+
 let ctx_add (span : Meta.span) (id : id) (name : string) (ctx : extraction_ctx)
     : extraction_ctx =
   let id_to_string (id : id) : string = id_to_string (Some span) id ctx in
@@ -2450,6 +2480,7 @@ let ctx_compute_global_name_no_suffix (item_meta : T.item_meta)
 let ctx_add_global_decl (def : global_decl) (ctx : extraction_ctx) :
     extraction_ctx =
   let name = ctx_compute_global_name_no_suffix def.item_meta def.src ctx in
+  let name = external_crate_name def.item_meta name in
   ctx_add def.item_meta.span (GlobalId def.def_id) name ctx
 
 let ctx_compute_fun_name (def : fun_decl) (is_trait_decl_field : bool)
@@ -2552,6 +2583,7 @@ let ctx_add_fun_decl (def : fun_decl) (ctx : extraction_ctx) : extraction_ctx =
     let def_id = def.def_id in
     (* Add the function name *)
     let def_name = ctx_compute_fun_name def false ctx in
+    let def_name = external_crate_name def.item_meta def_name in
     let fun_id = (Pure.FunId def_id, def.loop_id) in
     ctx_add def.item_meta.span (FunId (FromLlbc fun_id)) def_name ctx
 

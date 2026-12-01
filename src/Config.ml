@@ -475,6 +475,10 @@ let match_patterns_with_trait_decl_refs = true
 (** Always decompose loops to recursive functions *)
 let loops_to_recursive_functions = ref false
 
+(** Crates translated on their own: their items are not extracted again; the
+    generated files import the crate's own Lean module instead. *)
+let external_crates : string list ref = ref []
+
 (** Should we run the translation in parallel?
 
     Note: the race condition on Pack.Digraph's global vertex counter in SCC.ml
